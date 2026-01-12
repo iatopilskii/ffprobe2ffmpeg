@@ -1,15 +1,82 @@
-import type { AnalyzeRequest, AnalyzeResponse, AnalyzeOptions, ContentType, Platform } from "./types";
+import type { AnalyzeRequest, AnalyzeResponse, AnalyzeOptions, ContentType, Platform, FFprobeOutput } from "./types";
 import { PLATFORM_CONSTRAINTS } from "./platforms";
+
+// Maximum length for string fields to prevent prompt injection
+const MAX_STRING_LENGTH = 100;
+const MAX_STREAMS = 20;
+
+/**
+ * Sanitize a string value to prevent prompt injection.
+ * Removes control characters and limits length.
+ */
+function sanitizeString(value: unknown, maxLength: number = MAX_STRING_LENGTH): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  const str = String(value)
+    // Remove control characters and newlines that could break JSON/prompt structure
+    .replace(/[\x00-\x1F\x7F]/g, '')
+    // Remove backticks that could close code fences
+    .replace(/`/g, "'")
+    // Limit length
+    .slice(0, maxLength);
+  return str || undefined;
+}
+
+/**
+ * Sanitize a numeric value, ensuring it's a valid finite number.
+ */
+function sanitizeNumber(value: unknown): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  const num = typeof value === 'number' ? value : parseFloat(String(value));
+  if (!isFinite(num) || isNaN(num)) return undefined;
+  return num;
+}
+
+/**
+ * Sanitize ffprobe data to prevent prompt injection attacks.
+ * Only includes known safe fields with strict validation.
+ */
+function sanitizeFFprobeData(data: FFprobeOutput): object {
+  return {
+    streams: data.streams.slice(0, MAX_STREAMS).map(s => ({
+      index: sanitizeNumber(s.index),
+      codec_name: sanitizeString(s.codec_name, 50),
+      codec_long_name: sanitizeString(s.codec_long_name, 100),
+      codec_type: ['video', 'audio', 'subtitle', 'data'].includes(s.codec_type) ? s.codec_type : undefined,
+      width: sanitizeNumber(s.width),
+      height: sanitizeNumber(s.height),
+      r_frame_rate: sanitizeString(s.r_frame_rate, 20),
+      avg_frame_rate: sanitizeString(s.avg_frame_rate, 20),
+      bit_rate: sanitizeString(s.bit_rate, 20),
+      pix_fmt: sanitizeString(s.pix_fmt, 30),
+      channels: sanitizeNumber(s.channels),
+      channel_layout: sanitizeString(s.channel_layout, 30),
+      sample_rate: sanitizeString(s.sample_rate, 20),
+      duration: sanitizeString(s.duration, 20),
+      level: sanitizeNumber(s.level),
+    })).filter(s => s.codec_type), // Only include streams with valid codec_type
+    format: {
+      filename: sanitizeString(data.format.filename, 200),
+      format_name: sanitizeString(data.format.format_name, 100),
+      format_long_name: sanitizeString(data.format.format_long_name, 100),
+      duration: sanitizeString(data.format.duration, 20),
+      size: sanitizeString(data.format.size, 20),
+      bit_rate: sanitizeString(data.format.bit_rate, 20),
+    }
+  };
+}
 
 export function buildUserPrompt(request: AnalyzeRequest): string {
   const { ffprobeData, contentType, targetPlatform, options } = request;
   const constraints = PLATFORM_CONSTRAINTS[targetPlatform];
 
+  // Sanitize user-provided data before including in prompt
+  const sanitizedData = sanitizeFFprobeData(ffprobeData);
+
   let prompt = `## Web Video Optimization Request
 
 ### FFprobe Output
 \`\`\`json
-${JSON.stringify(ffprobeData, null, 2)}
+${JSON.stringify(sanitizedData, null, 2)}
 \`\`\`
 
 ### Target Settings

@@ -44,9 +44,15 @@ cd ffprobe2ffmpeg
 
 2. Create a `.env` file with your Anthropic API key:
 ```bash
-cp .env.example .env
-# Edit .env and add your ANTHROPIC_API_KEY (required)
+echo "ANTHROPIC_API_KEY=your-api-key-here" > .env
 ```
+
+   Or create `.env` manually with:
+   ```
+   ANTHROPIC_API_KEY=sk-ant-api03-xxxxx
+   ```
+
+   > 📝 Get your API key at [console.anthropic.com](https://console.anthropic.com/settings/keys)
 
 3. Build and run with Docker Compose:
 ```bash
@@ -54,6 +60,14 @@ docker-compose up -d
 ```
 
 4. Open http://localhost:3000 in your browser
+
+### Alternative: Pass API key directly
+
+You can also pass the API key without a `.env` file:
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-xxxxx docker-compose up -d
+```
 
 ## Quick Start without Docker
 

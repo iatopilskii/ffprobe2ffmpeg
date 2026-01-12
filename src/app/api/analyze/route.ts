@@ -19,6 +19,9 @@ const API_TIMEOUT_MS = 90000;
 const rateLimitMap = new Map<string, { count: number; resetTime: number }>();
 const RATE_LIMIT_REQUESTS = 10;
 const RATE_LIMIT_WINDOW_MS = 60000; // 1 minute
+const RATE_LIMIT_MAX_ENTRIES = 10000; // Prevent unbounded growth
+let lastCleanup = Date.now();
+const CLEANUP_INTERVAL_MS = 60000; // Clean up every minute
 
 // Simple in-memory cache for responses
 const responseCache = new Map<
@@ -27,18 +30,72 @@ const responseCache = new Map<
 >();
 const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
+/**
+ * Get client IP address with security considerations.
+ * Note: x-forwarded-for can be spoofed in direct connections.
+ * This implementation is suitable when deployed behind trusted proxies
+ * (Vercel, Cloudflare, AWS ALB) that set these headers correctly.
+ */
 function getClientIP(request: NextRequest): string {
-  return (
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip") ||
-    "unknown"
-  );
+  // Vercel-specific header (most reliable when on Vercel)
+  const vercelForwardedFor = request.headers.get("x-vercel-forwarded-for");
+  if (vercelForwardedFor) {
+    return vercelForwardedFor.split(",")[0]?.trim() || "unknown";
+  }
+
+  // Cloudflare-specific header
+  const cfConnectingIP = request.headers.get("cf-connecting-ip");
+  if (cfConnectingIP) {
+    return cfConnectingIP.trim();
+  }
+
+  // Standard forwarded-for (take first IP, which is the client)
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  if (forwardedFor) {
+    return forwardedFor.split(",")[0]?.trim() || "unknown";
+  }
+
+  // Fallback
+  return request.headers.get("x-real-ip")?.trim() || "unknown";
+}
+
+/**
+ * Clean up expired rate limit entries to prevent memory leaks.
+ */
+function cleanupRateLimitMap(): void {
+  const now = Date.now();
+  
+  // Only cleanup periodically
+  if (now - lastCleanup < CLEANUP_INTERVAL_MS) {
+    return;
+  }
+  lastCleanup = now;
+
+  // Remove expired entries
+  for (const [ip, record] of rateLimitMap.entries()) {
+    if (now > record.resetTime) {
+      rateLimitMap.delete(ip);
+    }
+  }
+
+  // If still too many entries, remove oldest ones
+  if (rateLimitMap.size > RATE_LIMIT_MAX_ENTRIES) {
+    const entriesToRemove = rateLimitMap.size - RATE_LIMIT_MAX_ENTRIES;
+    const iterator = rateLimitMap.keys();
+    for (let i = 0; i < entriesToRemove; i++) {
+      const key = iterator.next().value;
+      if (key) rateLimitMap.delete(key);
+    }
+  }
 }
 
 function checkRateLimit(clientIP: string): {
   allowed: boolean;
   retryAfter?: number;
 } {
+  // Clean up expired entries periodically
+  cleanupRateLimitMap();
+
   const now = Date.now();
   const record = rateLimitMap.get(clientIP);
 
@@ -262,11 +319,12 @@ export async function POST(request: NextRequest) {
     try {
       result = JSON.parse(jsonText);
     } catch {
-      console.error("Failed to parse Claude response:", content.text);
+      // Log the raw response server-side for debugging, but don't expose it
+      console.error("Failed to parse Claude response as JSON. Raw response length:", content.text.length);
       return NextResponse.json(
         {
-          error: "Failed to parse AI response",
-          details: "The AI response was not valid JSON",
+          error: "Processing error",
+          details: "Unable to process the AI response. Please try again.",
         },
         { status: 500 }
       );
@@ -274,12 +332,12 @@ export async function POST(request: NextRequest) {
 
     // Validate response structure
     if (!isValidAnalyzeResponse(result)) {
-      console.error("Invalid response structure:", result);
+      // Log structure issue server-side for debugging
+      console.error("Invalid AI response structure. Keys present:", Object.keys(result as object));
       return NextResponse.json(
         {
-          error: "Invalid AI response",
-          details:
-            "Response is missing required fields or has invalid structure",
+          error: "Processing error",
+          details: "The AI response could not be validated. Please try again.",
         },
         { status: 500 }
       );
@@ -293,10 +351,12 @@ export async function POST(request: NextRequest) {
     console.error("Analysis error:", error);
 
     if (error instanceof Anthropic.AuthenticationError) {
+      // Log detailed error server-side for debugging
+      console.error("Anthropic authentication error:", error.message);
       return NextResponse.json(
         {
-          error: "Invalid API key",
-          details: "The provided Anthropic API key is invalid",
+          error: "Authentication error",
+          details: "Unable to authenticate with the AI service. Please contact the administrator.",
         },
         { status: 401 }
       );
@@ -305,16 +365,21 @@ export async function POST(request: NextRequest) {
     if (error instanceof Anthropic.RateLimitError) {
       return NextResponse.json(
         {
-          error: "Rate limit exceeded",
-          details: "Too many requests. Please wait and try again.",
+          error: "Service busy",
+          details: "The AI service is currently busy. Please wait a moment and try again.",
         },
         { status: 429 }
       );
     }
 
-    const message = error instanceof Error ? error.message : "Unknown error";
+    // Log the actual error server-side for debugging, but don't expose to client
+    console.error("Analysis error:", error instanceof Error ? error.message : error);
+    
     return NextResponse.json(
-      { error: "Analysis failed", details: message },
+      { 
+        error: "Analysis failed", 
+        details: "An unexpected error occurred while processing your request. Please try again." 
+      },
       { status: 500 }
     );
   }
@@ -323,11 +388,9 @@ export async function POST(request: NextRequest) {
 export async function GET() {
   const hasServerKey = !!process.env.ANTHROPIC_API_KEY;
 
+  // Return minimal information to avoid disclosing internal configuration
   return NextResponse.json({
-    status: hasServerKey ? "ok" : "not_configured",
-    hasServerKey,
-    message: hasServerKey
-      ? "API key is configured and ready"
-      : "ANTHROPIC_API_KEY environment variable not set",
+    status: hasServerKey ? "ready" : "setup_required",
+    ready: hasServerKey,
   });
 }

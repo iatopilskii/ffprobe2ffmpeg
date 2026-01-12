@@ -11,9 +11,10 @@ export function useApiKey() {
       try {
         const response = await fetch('/api/analyze');
         const data = await response.json();
-        setHasServerKey(data.hasServerKey);
+        // Use the new 'ready' field from the updated API response
+        setHasServerKey(data.ready === true);
       } catch (error) {
-        console.error('Failed to check server API key:', error);
+        console.error('Failed to check API status:', error);
         setHasServerKey(false);
       } finally {
         setIsLoading(false);
