@@ -21,56 +21,84 @@ export interface ParsedFFprobeData {
 
 export function parseFFprobeJSON(input: string): ParsedFFprobeData {
   if (!input.trim()) {
-    return { isValid: false, error: 'No input provided' };
+    return { isValid: false, error: 'No input provided. Paste the ffprobe JSON output.' };
   }
 
   let parsed: FFprobeOutput;
 
   try {
     parsed = JSON.parse(input);
-  } catch {
-    return { isValid: false, error: 'Invalid JSON format' };
+  } catch (e) {
+    // Try to provide helpful context for JSON errors
+    const errorMsg = e instanceof SyntaxError ? e.message : 'Invalid JSON';
+    return { isValid: false, error: `Invalid JSON format: ${errorMsg}. Make sure you copied the complete ffprobe output.` };
+  }
+
+  // Validate basic structure
+  if (typeof parsed !== 'object' || parsed === null) {
+    return { isValid: false, error: 'JSON must be an object. Expected ffprobe output format.' };
   }
 
   if (!parsed.streams || !Array.isArray(parsed.streams)) {
-    return { isValid: false, error: 'Missing "streams" array in ffprobe output' };
+    return { isValid: false, error: 'Missing "streams" array. Run ffprobe with -show_streams flag.' };
+  }
+
+  if (parsed.streams.length === 0) {
+    return { isValid: false, error: 'Streams array is empty. The file may be corrupted or not a valid media file.' };
   }
 
   if (!parsed.format) {
-    return { isValid: false, error: 'Missing "format" object in ffprobe output' };
+    return { isValid: false, error: 'Missing "format" object. Run ffprobe with -show_format flag.' };
   }
 
   const videoStream = parsed.streams.find(s => s.codec_type === 'video');
   const audioStream = parsed.streams.find(s => s.codec_type === 'audio');
 
   if (!videoStream) {
-    return { isValid: false, error: 'No video stream found' };
+    const streamTypes = parsed.streams.map(s => s.codec_type).filter(Boolean);
+    return {
+      isValid: false,
+      error: `No video stream found. Found streams: ${streamTypes.length > 0 ? streamTypes.join(', ') : 'none'}. This tool requires a video file.`
+    };
   }
 
-  const resolution = videoStream.width && videoStream.height
-    ? `${videoStream.width}x${videoStream.height}`
+  // Validate video dimensions are positive if present
+  const width = videoStream.width;
+  const height = videoStream.height;
+  const hasValidDimensions = typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0;
+
+  const resolution = hasValidDimensions
+    ? `${width}x${height}`
     : 'Unknown';
 
   const fps = parseFrameRate(videoStream.r_frame_rate || videoStream.avg_frame_rate);
 
-  const videoBitrate = videoStream.bit_rate
-    ? formatBitrate(parseInt(videoStream.bit_rate, 10))
-    : parsed.format.bit_rate
-      ? formatBitrate(parseInt(parsed.format.bit_rate, 10))
+  // Safely parse bitrate, ensuring positive values
+  const videoBitrateNum = videoStream.bit_rate ? parseInt(videoStream.bit_rate, 10) : NaN;
+  const formatBitrateNum = parsed.format.bit_rate ? parseInt(parsed.format.bit_rate, 10) : NaN;
+
+  const videoBitrate = !isNaN(videoBitrateNum) && videoBitrateNum > 0
+    ? formatBitrate(videoBitrateNum)
+    : !isNaN(formatBitrateNum) && formatBitrateNum > 0
+      ? formatBitrate(formatBitrateNum)
       : 'Unknown';
 
-  const duration = parsed.format.duration
-    ? formatDuration(parseFloat(parsed.format.duration))
+  // Safely parse duration, ensuring positive values
+  const durationNum = parsed.format.duration ? parseFloat(parsed.format.duration) : NaN;
+  const duration = !isNaN(durationNum) && durationNum > 0
+    ? formatDuration(durationNum)
     : 'Unknown';
 
-  const fileSize = parsed.format.size
-    ? formatBytes(parseInt(parsed.format.size, 10))
+  // Safely parse file size, ensuring positive values
+  const fileSizeNum = parsed.format.size ? parseInt(parsed.format.size, 10) : NaN;
+  const fileSize = !isNaN(fileSizeNum) && fileSizeNum > 0
+    ? formatBytes(fileSizeNum)
     : 'Unknown';
 
   const summary: ParsedFFprobeData['summary'] = {
     resolution,
     codec: videoStream.codec_name || 'Unknown',
-    fps: fps ? `${fps} fps` : 'Unknown',
+    fps: fps !== null && fps > 0 ? `${fps} fps` : 'Unknown',
     bitrate: videoBitrate,
     duration,
     fileSize,
@@ -78,9 +106,10 @@ export function parseFFprobeJSON(input: string): ParsedFFprobeData {
 
   if (audioStream) {
     summary.audioCodec = audioStream.codec_name;
-    summary.audioChannels = audioStream.channels
-      ? `${audioStream.channels}ch`
-      : audioStream.channel_layout;
+    const channels = audioStream.channels;
+    summary.audioChannels = typeof channels === 'number' && channels > 0
+      ? `${channels}ch`
+      : audioStream.channel_layout || undefined;
   }
 
   return {
@@ -99,13 +128,23 @@ function parseFrameRate(frameRate?: string): number | null {
   if (parts.length === 2) {
     const num = parseInt(parts[0], 10);
     const den = parseInt(parts[1], 10);
-    if (den !== 0) {
-      return Math.round((num / den) * 100) / 100;
+    // Ensure both values are valid and denominator is not zero
+    if (!isNaN(num) && !isNaN(den) && den !== 0 && num >= 0) {
+      const fps = Math.round((num / den) * 100) / 100;
+      // Return null if result is NaN, infinite, or unreasonably high
+      if (!isNaN(fps) && isFinite(fps) && fps > 0 && fps <= 1000) {
+        return fps;
+      }
     }
+    return null;
   }
 
   const parsed = parseFloat(frameRate);
-  return isNaN(parsed) ? null : parsed;
+  // Validate parsed value is reasonable
+  if (!isNaN(parsed) && isFinite(parsed) && parsed > 0 && parsed <= 1000) {
+    return parsed;
+  }
+  return null;
 }
 
 export function validateFFprobeData(data: FFprobeOutput): string[] {

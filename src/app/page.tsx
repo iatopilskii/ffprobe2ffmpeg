@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { ApiKeyInput } from "@/components/api-key-input";
+import { ApiKeyStatus } from "@/components/api-key-input";
 import { FFprobeForm } from "@/components/ffprobe-form";
 import { ResultDisplay } from "@/components/result-display";
 import { useApiKey } from "@/hooks/use-api-key";
@@ -23,7 +23,7 @@ import type { AnalyzeRequest, AnalyzeResponse } from "@/lib/types";
 import { toast } from "sonner";
 
 export default function Home() {
-  const { apiKey, isReady } = useApiKey();
+  const { isReady } = useApiKey();
   const [isLoading, setIsLoading] = useState(false);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
 
@@ -32,7 +32,7 @@ export default function Home() {
     setResult(null);
 
     try {
-      const response = await analyzeVideo(request, apiKey);
+      const response = await analyzeVideo(request);
       setResult(response);
       toast.success("Analysis complete!");
     } catch (error) {
@@ -58,6 +58,7 @@ export default function Home() {
             </div>
 
             <div className="flex items-center gap-2">
+              <ApiKeyStatus />
               <HelpDialog />
               <Button variant="outline" size="icon" asChild>
                 <a href="https://github.com" target="_blank" rel="noopener noreferrer">
@@ -76,17 +77,6 @@ export default function Home() {
         <div className="grid lg:grid-cols-2 gap-8">
           {/* Left Column - Form */}
           <div className="space-y-6">
-            {/* API Key Card */}
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-lg">API Configuration</CardTitle>
-                <CardDescription>Configure your Anthropic API key to use the service</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ApiKeyInput />
-              </CardContent>
-            </Card>
-
             {/* Form Card */}
             <Card>
               <CardHeader className="pb-3">
@@ -108,7 +98,7 @@ export default function Home() {
                 <CardContent className="text-center text-muted-foreground">
                   <Video className="h-16 w-16 mx-auto mb-4 opacity-20" />
                   <p className="text-lg font-medium">No results yet</p>
-                  <p className="text-sm mt-1">Paste ffprobe JSON and click "Generate" to get started</p>
+                  <p className="text-sm mt-1">Paste ffprobe JSON and click &quot;Generate&quot; to get started</p>
                 </CardContent>
               </Card>
             )}
@@ -120,7 +110,7 @@ export default function Home() {
       <footer className="border-t mt-auto">
         <div className="container mx-auto px-4 py-6">
           <p className="text-center text-sm text-muted-foreground">
-            FFprobe2FFmpeg - Powered by Claude AI. Your API key is stored locally and never sent to our servers.
+            FFprobe2FFmpeg - Powered by Claude AI
           </p>
         </div>
       </footer>
@@ -177,7 +167,7 @@ function HelpDialog() {
           <section>
             <h3 className="font-semibold mb-2">4. Generate Command</h3>
             <p className="text-sm text-muted-foreground">
-              Click "Generate FFmpeg Command" and the AI will analyze your video and produce an optimized ffmpeg command
+              Click &quot;Generate FFmpeg Command&quot; and the AI will analyze your video and produce an optimized ffmpeg command
               with explanations.
             </p>
           </section>
@@ -185,7 +175,7 @@ function HelpDialog() {
           <Separator />
 
           <section>
-            <h3 className="font-semibold mb-2">Platform Limits</h3>
+            <h3 className="font-semibold mb-2">Platform Limits Reference</h3>
             <div className="text-sm text-muted-foreground space-y-1">
               <p>
                 <strong>Twitter:</strong> 512MB, 2:20 max
@@ -212,23 +202,6 @@ function HelpDialog() {
                 <strong>Email:</strong> ~20MB recommended
               </p>
             </div>
-          </section>
-
-          <Separator />
-
-          <section>
-            <h3 className="font-semibold mb-2">Getting an API Key</h3>
-            <p className="text-sm text-muted-foreground">
-              You need an Anthropic API key to use this tool. Get one at{" "}
-              <a
-                href="https://console.anthropic.com/settings/keys"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary underline"
-              >
-                console.anthropic.com
-              </a>
-            </p>
           </section>
         </div>
       </DialogContent>

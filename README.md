@@ -13,8 +13,8 @@ A self-hosted web app that analyzes ffprobe JSON output and generates optimized 
 - **Multiple Output Variants**: Get recommended, fastest, and smallest file size options
 - **Detailed Explanations**: Understand why each ffmpeg flag was chosen
 - **Dark Mode**: Full dark mode support with system preference detection
-- **Self-Hosted**: Run locally with your own Anthropic API key
-- **Privacy-First**: API keys stored locally, never sent to external servers
+- **Self-Hosted**: Run locally or on your server with your own Anthropic API key
+- **Secure**: API key is configured server-side only, never exposed to users
 
 ## Web Video Best Practices (2025)
 
@@ -42,10 +42,10 @@ git clone https://github.com/yourusername/ffprobe2ffmpeg.git
 cd ffprobe2ffmpeg
 ```
 
-2. Create a `.env` file with your Anthropic API key (optional):
+2. Create a `.env` file with your Anthropic API key:
 ```bash
 cp .env.example .env
-# Edit .env and add your ANTHROPIC_API_KEY
+# Edit .env and add your ANTHROPIC_API_KEY (required)
 ```
 
 3. Build and run with Docker Compose:
@@ -64,7 +64,7 @@ cd ffprobe2ffmpeg
 pnpm install
 ```
 
-2. Create a `.env.local` file (optional):
+2. Create a `.env.local` file with your API key:
 ```bash
 echo "ANTHROPIC_API_KEY=your_key_here" > .env.local
 ```
@@ -82,9 +82,7 @@ pnpm dev
 2. Sign up or log in to your account
 3. Navigate to Settings > API Keys
 4. Create a new API key
-5. Copy the key and either:
-   - Set it as `ANTHROPIC_API_KEY` environment variable, or
-   - Enter it directly in the app's UI
+5. Set it as `ANTHROPIC_API_KEY` in your `.env` file
 
 ## How to Get FFprobe Output
 
@@ -197,14 +195,13 @@ ffprobe2ffmpeg/
 │   │   └── globals.css      # Global styles
 │   ├── components/
 │   │   ├── ui/              # Reusable UI components
-│   │   ├── api-key-input.tsx
+│   │   ├── api-key-input.tsx  # API status display
 │   │   ├── ffprobe-form.tsx
 │   │   ├── result-display.tsx
 │   │   ├── theme-provider.tsx
 │   │   └── theme-toggle.tsx
 │   ├── hooks/
-│   │   ├── use-api-key.ts
-│   │   └── use-local-storage.ts
+│   │   └── use-api-key.ts   # Server API key check
 │   └── lib/
 │       ├── claude.ts        # Claude API service
 │       ├── ffprobe-parser.ts
@@ -221,9 +218,7 @@ ffprobe2ffmpeg/
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `ANTHROPIC_API_KEY` | No* | Your Anthropic API key. If not set, users must provide their own in the UI. |
-
-*Users can enter their API key directly in the UI if not configured server-side.
+| `ANTHROPIC_API_KEY` | **Yes** | Your Anthropic API key. Get one at [console.anthropic.com](https://console.anthropic.com/settings/keys) |
 
 ## Development
 

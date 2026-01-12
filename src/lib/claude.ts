@@ -93,19 +93,18 @@ Please analyze this video and generate optimized ffmpeg commands for web deliver
   return prompt;
 }
 
-export async function analyzeVideo(request: AnalyzeRequest, apiKey: string): Promise<AnalyzeResponse> {
+export async function analyzeVideo(request: AnalyzeRequest): Promise<AnalyzeResponse> {
   const response = await fetch("/api/analyze", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(apiKey && { "x-api-key": apiKey }),
     },
     body: JSON.stringify(request),
   });
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: "Unknown error" }));
-    throw new Error(error.error || `HTTP ${response.status}`);
+    throw new Error(error.details || error.error || `HTTP ${response.status}`);
   }
 
   return response.json();

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Copy, Check, Download, AlertTriangle, Info, ChevronDown, ChevronUp, Code2, Layers } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,12 +18,31 @@ interface ResultDisplayProps {
 export function ResultDisplay({ result }: ResultDisplayProps) {
   const [copiedCommand, setCopiedCommand] = useState<string | null>(null);
   const [expandedExplanations, setExpandedExplanations] = useState(false);
+  const copyTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  const copyToClipboard = async (text: string, id: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopiedCommand(id);
-    setTimeout(() => setCopiedCommand(null), 2000);
-  };
+  // Cleanup timeout on unmount to prevent memory leak
+  useEffect(() => {
+    return () => {
+      if (copyTimeoutRef.current) {
+        clearTimeout(copyTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const copyToClipboard = useCallback(async (text: string, id: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCommand(id);
+      // Clear any existing timeout
+      if (copyTimeoutRef.current) {
+        clearTimeout(copyTimeoutRef.current);
+      }
+      copyTimeoutRef.current = setTimeout(() => setCopiedCommand(null), 2000);
+    } catch {
+      // Clipboard API not available or permission denied
+      console.warn("Failed to copy to clipboard");
+    }
+  }, []);
 
   const downloadScript = (command: string, type: "sh" | "bat") => {
     const content = type === "sh" ? `#!/bin/bash\n\n${command}\n` : `@echo off\n\n${command}\n`;
@@ -186,57 +205,65 @@ export function ResultDisplay({ result }: ResultDisplayProps) {
           </CardHeader>
           <CardContent className="space-y-6">
             {/* Primary Format */}
-            <FormatBlock
-              title="Primary (Modern Browsers)"
-              format={result.multiFormat.primary}
-              onCopy={() => copyToClipboard(result.multiFormat!.primary.command, "primary")}
-              copied={copiedCommand === "primary"}
-              variant="primary"
-            />
+            {result.multiFormat.primary && (
+              <FormatBlock
+                title="Primary (Modern Browsers)"
+                format={result.multiFormat.primary}
+                onCopy={() => copyToClipboard(result.multiFormat?.primary.command ?? "", "primary")}
+                copied={copiedCommand === "primary"}
+                variant="primary"
+              />
+            )}
 
             {/* Fallback Format */}
-            <FormatBlock
-              title="Fallback (Maximum Compatibility)"
-              format={result.multiFormat.fallback}
-              onCopy={() => copyToClipboard(result.multiFormat!.fallback.command, "fallback")}
-              copied={copiedCommand === "fallback"}
-              variant="fallback"
-            />
+            {result.multiFormat.fallback && (
+              <FormatBlock
+                title="Fallback (Maximum Compatibility)"
+                format={result.multiFormat.fallback}
+                onCopy={() => copyToClipboard(result.multiFormat?.fallback.command ?? "", "fallback")}
+                copied={copiedCommand === "fallback"}
+                variant="fallback"
+              />
+            )}
 
             {/* Download Both Scripts */}
-            <div className="flex gap-2 pt-2">
-              <Button
-                variant="default"
-                size="sm"
-                onClick={() =>
-                  downloadMultiFormatScript(
-                    result.multiFormat!.primary.command,
-                    result.multiFormat!.fallback.command,
-                    "sh",
-                  )
-                }
-              >
-                <Download className="h-4 w-4 mr-1" />
-                Download Both (.sh)
-              </Button>
-              <Button
-                variant="default"
-                size="sm"
-                onClick={() =>
-                  downloadMultiFormatScript(
-                    result.multiFormat!.primary.command,
-                    result.multiFormat!.fallback.command,
-                    "bat",
-                  )
-                }
-              >
-                <Download className="h-4 w-4 mr-1" />
-                Download Both (.bat)
-              </Button>
-            </div>
+            {result.multiFormat.primary && result.multiFormat.fallback && (
+              <div className="flex gap-2 pt-2">
+                <Button
+                  variant="default"
+                  size="sm"
+                  aria-label="Download both commands as shell script"
+                  onClick={() =>
+                    downloadMultiFormatScript(
+                      result.multiFormat?.primary.command ?? "",
+                      result.multiFormat?.fallback.command ?? "",
+                      "sh",
+                    )
+                  }
+                >
+                  <Download className="h-4 w-4 mr-1" />
+                  Download Both (.sh)
+                </Button>
+                <Button
+                  variant="default"
+                  size="sm"
+                  aria-label="Download both commands as batch file"
+                  onClick={() =>
+                    downloadMultiFormatScript(
+                      result.multiFormat?.primary.command ?? "",
+                      result.multiFormat?.fallback.command ?? "",
+                      "bat",
+                    )
+                  }
+                >
+                  <Download className="h-4 w-4 mr-1" />
+                  Download Both (.bat)
+                </Button>
+              </div>
+            )}
 
             {/* HTML Snippet */}
-            {result.multiFormat.htmlSnippet && (
+            {result.multiFormat?.htmlSnippet && (
               <div className="space-y-3 pt-4 border-t">
                 <div className="flex items-center gap-2">
                   <Code2 className="h-4 w-4 text-muted-foreground" />
@@ -250,14 +277,15 @@ export function ResultDisplay({ result }: ResultDisplayProps) {
                     variant="secondary"
                     size="sm"
                     className="absolute top-2 right-2"
-                    onClick={() => copyToClipboard(result.multiFormat!.htmlSnippet, "html")}
+                    onClick={() => copyToClipboard(result.multiFormat?.htmlSnippet ?? "", "html")}
+                    aria-label={copiedCommand === "html" ? "Copied" : "Copy HTML snippet"}
                   >
                     {copiedCommand === "html" ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                   </Button>
                 </div>
                 <p className="text-xs text-muted-foreground">
                   Browsers will automatically use the first compatible source. Modern browsers get smaller AV1/VP9,
-                  older browsers get H.264.
+                  older browsers get H.264. Replace filenames with your actual output files.
                 </p>
               </div>
             )}
@@ -369,6 +397,7 @@ interface FormatBlockProps {
 }
 
 function FormatBlock({ title, format, onCopy, copied, variant }: FormatBlockProps) {
+  // Format for display only - copy button uses original unformatted command
   const formattedCommand = format.command.replace(/ -/g, " \\\n  -").replace(/\\\n  -i/, " -i");
 
   return (
@@ -392,7 +421,13 @@ function FormatBlock({ title, format, onCopy, copied, variant }: FormatBlockProp
             {formattedCommand}
           </pre>
         </ScrollArea>
-        <Button variant="secondary" size="sm" className="absolute top-2 right-2" onClick={onCopy}>
+        <Button
+          variant="secondary"
+          size="sm"
+          className="absolute top-2 right-2"
+          onClick={onCopy}
+          aria-label={copied ? "Copied" : "Copy command"}
+        >
           {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
         </Button>
       </div>
@@ -421,6 +456,7 @@ function CommandBlock({
   expanded,
   onToggleExpand,
 }: CommandBlockProps) {
+  // Format for display only - copy button uses original unformatted command
   const formattedCommand = command.replace(/ -/g, " \\\n  -").replace(/\\\n  -i/, " -i");
 
   return (
@@ -432,44 +468,51 @@ function CommandBlock({
           </pre>
         </ScrollArea>
         <div className="absolute top-2 right-2 flex gap-1">
-          <Button variant="secondary" size="sm" onClick={onCopy}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onCopy}
+            aria-label={copied ? "Copied" : "Copy command"}
+          >
             {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
           </Button>
         </div>
       </div>
 
       <div className="flex gap-2">
-        <Button variant="outline" size="sm" onClick={onDownloadSh}>
+        <Button variant="outline" size="sm" onClick={onDownloadSh} aria-label="Download as shell script">
           <Download className="h-4 w-4 mr-1" />
           .sh
         </Button>
-        <Button variant="outline" size="sm" onClick={onDownloadBat}>
+        <Button variant="outline" size="sm" onClick={onDownloadBat} aria-label="Download as batch file">
           <Download className="h-4 w-4 mr-1" />
           .bat
         </Button>
       </div>
 
       {/* Explanations */}
-      <div>
-        <Button variant="ghost" size="sm" onClick={onToggleExpand} className="w-full justify-between">
-          <span className="flex items-center gap-2">
-            <Info className="h-4 w-4" />
-            Flag Explanations
-          </span>
-          {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-        </Button>
+      {commandParts && commandParts.length > 0 && (
+        <div>
+          <Button variant="ghost" size="sm" onClick={onToggleExpand} className="w-full justify-between">
+            <span className="flex items-center gap-2">
+              <Info className="h-4 w-4" />
+              Flag Explanations
+            </span>
+            {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+          </Button>
 
-        {expanded && (
-          <div className="mt-2 space-y-2">
-            {commandParts.map((part, i) => (
-              <div key={i} className="p-3 bg-muted/50 rounded-lg">
-                <code className="text-sm font-mono font-semibold text-primary">{part.flag}</code>
-                <p className="text-sm text-muted-foreground mt-1">{part.explanation}</p>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+          {expanded && (
+            <div className="mt-2 space-y-2">
+              {commandParts.map((part, i) => (
+                <div key={i} className="p-3 bg-muted/50 rounded-lg">
+                  <code className="text-sm font-mono font-semibold text-primary">{part.flag}</code>
+                  <p className="text-sm text-muted-foreground mt-1">{part.explanation}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

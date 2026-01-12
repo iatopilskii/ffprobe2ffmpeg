@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { Clipboard, Check, X, Loader2, Sparkles, Globe, Layers } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -45,11 +46,29 @@ export function FFprobeForm({ onSubmit, isLoading, isReady }: FFprobeFormProps) 
   const parsed = parseFFprobeJSON(jsonInput);
 
   const handlePaste = useCallback(async () => {
+    // Check if clipboard API is available
+    if (!navigator.clipboard || !navigator.clipboard.readText) {
+      toast.error("Clipboard not available", {
+        description: "Your browser doesn't support clipboard access. Please paste manually with Ctrl+V / Cmd+V.",
+      });
+      return;
+    }
+
     try {
       const text = await navigator.clipboard.readText();
-      setJsonInput(text);
+      if (text) {
+        setJsonInput(text);
+      } else {
+        toast.error("Clipboard empty", {
+          description: "No text found in clipboard. Copy your ffprobe output first.",
+        });
+      }
     } catch (error) {
-      console.error("Failed to read clipboard:", error);
+      // Handle permission denied or other errors
+      const message = error instanceof Error && error.name === "NotAllowedError"
+        ? "Clipboard access denied. Please paste manually with Ctrl+V / Cmd+V."
+        : "Failed to read clipboard. Please paste manually.";
+      toast.error("Paste failed", { description: message });
     }
   }, []);
 
@@ -58,7 +77,7 @@ export function FFprobeForm({ onSubmit, isLoading, isReady }: FFprobeFormProps) 
   }, []);
 
   const handleSubmit = useCallback(() => {
-    if (!parsed.isValid) return;
+    if (!parsed.isValid || !isReady || isLoading) return;
 
     const ffprobeData: FFprobeOutput = JSON.parse(jsonInput);
 
@@ -68,7 +87,20 @@ export function FFprobeForm({ onSubmit, isLoading, isReady }: FFprobeFormProps) 
       targetPlatform: platform,
       options,
     });
-  }, [parsed.isValid, jsonInput, contentType, platform, options, onSubmit]);
+  }, [parsed.isValid, isReady, isLoading, jsonInput, contentType, platform, options, onSubmit]);
+
+  // Keyboard shortcut: Cmd/Ctrl + Enter to submit
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        handleSubmit();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handleSubmit]);
 
   const updateOption = <K extends keyof AnalyzeOptions>(key: K, value: AnalyzeOptions[K]) => {
     setOptions((prev) => ({ ...prev, [key]: value }));
@@ -104,20 +136,22 @@ export function FFprobeForm({ onSubmit, isLoading, isReady }: FFprobeFormProps) 
           value={jsonInput}
           onChange={(e) => setJsonInput(e.target.value)}
           className="font-mono text-sm min-h-[200px]"
+          aria-invalid={jsonInput && !parsed.isValid ? "true" : undefined}
+          aria-describedby={jsonInput && !parsed.isValid ? "json-error" : undefined}
         />
 
         {/* Validation Status */}
         {jsonInput && (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2" role="status" aria-live="polite">
             {parsed.isValid ? (
               <>
-                <Check className="h-4 w-4 text-green-500" />
+                <Check className="h-4 w-4 text-green-500" aria-hidden="true" />
                 <span className="text-sm text-green-600 dark:text-green-400">Valid JSON</span>
               </>
             ) : (
               <>
-                <X className="h-4 w-4 text-red-500" />
-                <span className="text-sm text-red-600 dark:text-red-400">{parsed.error}</span>
+                <X className="h-4 w-4 text-red-500" aria-hidden="true" />
+                <span id="json-error" className="text-sm text-red-600 dark:text-red-400">{parsed.error}</span>
               </>
             )}
           </div>
@@ -304,8 +338,11 @@ export function FFprobeForm({ onSubmit, isLoading, isReady }: FFprobeFormProps) 
             {/* Audio Options */}
             <div className="space-y-3">
               <Label>Audio Options</Label>
-              <div className="space-y-2">
-                <div className="flex items-center space-x-2">
+              <p className="text-xs text-muted-foreground">
+                Default: Audio will be re-encoded to AAC (128kbps) or Opus (96kbps) for web compatibility.
+              </p>
+              <div className="space-y-3">
+                <div className="flex items-start space-x-2">
                   <Checkbox
                     id="keep-audio"
                     checked={options.keepOriginalAudio}
@@ -314,12 +351,18 @@ export function FFprobeForm({ onSubmit, isLoading, isReady }: FFprobeFormProps) 
                       if (checked) updateOption("removeAudio", false);
                     }}
                     disabled={options.removeAudio}
+                    className="mt-0.5"
                   />
-                  <Label htmlFor="keep-audio" className="font-normal cursor-pointer">
-                    Keep original audio (copy, don't re-encode)
-                  </Label>
+                  <div>
+                    <Label htmlFor="keep-audio" className="font-normal cursor-pointer">
+                      Keep original audio (copy without re-encoding)
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      Preserves original quality. Only works if source audio is already web-compatible (AAC, MP3, Opus).
+                    </p>
+                  </div>
                 </div>
-                <div className="flex items-center space-x-2">
+                <div className="flex items-start space-x-2">
                   <Checkbox
                     id="remove-audio"
                     checked={options.removeAudio}
@@ -328,10 +371,16 @@ export function FFprobeForm({ onSubmit, isLoading, isReady }: FFprobeFormProps) 
                       if (checked) updateOption("keepOriginalAudio", false);
                     }}
                     disabled={options.keepOriginalAudio}
+                    className="mt-0.5"
                   />
-                  <Label htmlFor="remove-audio" className="font-normal cursor-pointer">
-                    Remove audio entirely (recommended for background videos)
-                  </Label>
+                  <div>
+                    <Label htmlFor="remove-audio" className="font-normal cursor-pointer text-amber-600 dark:text-amber-400">
+                      Remove audio entirely
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      ⚠️ Permanently removes all audio tracks. Ideal for background/hero videos with autoplay.
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
@@ -339,26 +388,38 @@ export function FFprobeForm({ onSubmit, isLoading, isReady }: FFprobeFormProps) 
             {/* Encoding Options */}
             <div className="space-y-3">
               <Label>Encoding Options</Label>
-              <div className="space-y-2">
-                <div className="flex items-center space-x-2">
+              <div className="space-y-3">
+                <div className="flex items-start space-x-2">
                   <Checkbox
                     id="two-pass"
                     checked={options.twoPass}
                     onCheckedChange={(checked) => updateOption("twoPass", !!checked)}
+                    className="mt-0.5"
                   />
-                  <Label htmlFor="two-pass" className="font-normal cursor-pointer">
-                    Two-pass encoding (slower, better compression)
-                  </Label>
+                  <div>
+                    <Label htmlFor="two-pass" className="font-normal cursor-pointer">
+                      Two-pass encoding
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      ~2x slower but 10-15% better compression. Recommended for final delivery when encoding time isn&apos;t critical.
+                    </p>
+                  </div>
                 </div>
-                <div className="flex items-center space-x-2">
+                <div className="flex items-start space-x-2">
                   <Checkbox
                     id="max-compat"
                     checked={options.maxCompatibility}
                     onCheckedChange={(checked) => updateOption("maxCompatibility", !!checked)}
+                    className="mt-0.5"
                   />
-                  <Label htmlFor="max-compat" className="font-normal cursor-pointer">
-                    Maximum compatibility (H.264 Baseline, disables multi-format)
-                  </Label>
+                  <div>
+                    <Label htmlFor="max-compat" className="font-normal cursor-pointer">
+                      Maximum compatibility mode
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      Uses H.264 Baseline profile for older devices (smart TVs, legacy phones). Disables multi-format output.
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
@@ -381,6 +442,9 @@ export function FFprobeForm({ onSubmit, isLoading, isReady }: FFprobeFormProps) 
                   ))}
                 </SelectContent>
               </Select>
+              <p className="text-xs text-muted-foreground">
+                GPU encoding is 5-10x faster but may have slightly lower quality. Requires compatible hardware.
+              </p>
             </div>
 
             {/* Output Codec (only for single format) */}
@@ -412,19 +476,26 @@ export function FFprobeForm({ onSubmit, isLoading, isReady }: FFprobeFormProps) 
       </Accordion>
 
       {/* Submit Button */}
-      <Button onClick={handleSubmit} disabled={!parsed.isValid || !isReady || isLoading} className="w-full" size="lg">
-        {isLoading ? (
-          <>
-            <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-            Optimizing for Web...
-          </>
-        ) : (
-          <>
-            <Sparkles className="h-4 w-4 mr-2" />
-            Generate Web-Optimized Commands
-          </>
+      <div className="space-y-2">
+        <Button onClick={handleSubmit} disabled={!parsed.isValid || !isReady || isLoading} className="w-full" size="lg">
+          {isLoading ? (
+            <>
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              Optimizing for Web...
+            </>
+          ) : (
+            <>
+              <Sparkles className="h-4 w-4 mr-2" />
+              Generate Web-Optimized Commands
+            </>
+          )}
+        </Button>
+        {!isLoading && parsed.isValid && isReady && (
+          <p className="text-xs text-center text-muted-foreground">
+            Press <kbd className="px-1.5 py-0.5 bg-muted rounded text-xs font-mono">⌘</kbd>+<kbd className="px-1.5 py-0.5 bg-muted rounded text-xs font-mono">Enter</kbd> to generate
+          </p>
         )}
-      </Button>
+      </div>
 
       {!isReady && (
         <p className="text-sm text-center text-muted-foreground">Please configure your API key above to continue</p>

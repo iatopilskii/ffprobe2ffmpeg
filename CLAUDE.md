@@ -35,14 +35,20 @@ Docker: `docker-compose up -d` (uses Dockerfile with standalone output)
 - `src/app/api/analyze/route.ts` - API route that calls Claude with Anthropic SDK
 
 ### API Key Handling
-- Server-side: `ANTHROPIC_API_KEY` env var
-- Client-side: Stored in localStorage, passed via `x-api-key` header
-- `useApiKey` hook manages client-side key storage
+- Server-side only: `ANTHROPIC_API_KEY` env var (required)
+- `useApiKey` hook checks if server has API key configured
+- No client-side key storage - secure for shared deployments
 
 ### UI Components
 - Radix UI primitives in `src/components/ui/`
-- Main components: `FFprobeForm`, `ResultDisplay`, `ApiKeyInput`, `ThemeToggle`
+- Main components: `FFprobeForm`, `ResultDisplay`, `ApiKeyStatus`, `ThemeToggle`
 - Styling: Tailwind CSS v4 with `@/*` path alias to `./src/*`
+
+### API Features
+- Request validation with TypeScript guards
+- Rate limiting (10 req/min per IP)
+- Response caching (30-min TTL)
+- 30-second timeout for Claude API calls
 
 ## Output Strategies
 
